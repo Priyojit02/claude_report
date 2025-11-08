@@ -1,0 +1,486 @@
+*&---------------------------------------------------------------------*
+*& Report Z_ALV_MATERIAL_REPORT
+*&---------------------------------------------------------------------*
+*& Purpose: Display Material Master data using ALV Grid
+*& Features: Field Catalog, Layout, Sort, Filter, Excel Export, 
+*&           Top of Page, User Command handling
+*&---------------------------------------------------------------------*
+REPORT z_alv_material_report.
+
+*----------------------------------------------------------------------*
+* Type Definitions
+*----------------------------------------------------------------------*
+TYPES: BEGIN OF ty_material,
+         matnr TYPE mara-matnr,        "Material Number
+         maktx TYPE makt-maktx,        "Material Description
+         mtart TYPE mara-mtart,        "Material Type
+         matkl TYPE mara-matkl,        "Material Group
+         meins TYPE mara-meins,        "Base Unit
+         brgew TYPE mara-brgew,        "Gross Weight
+         ntgew TYPE mara-ntgew,        "Net Weight
+         gewei TYPE mara-gewei,        "Weight Unit
+         ersda TYPE mara-ersda,        "Created On
+         ernam TYPE mara-ernam,        "Created By
+         laeda TYPE mara-laeda,        "Last Changed
+         icon  TYPE icon_d,            "Icon for status
+         color TYPE char4,             "Color code
+       END OF ty_material.
+
+*----------------------------------------------------------------------*
+* Data Declarations
+*----------------------------------------------------------------------*
+DATA: gt_material TYPE TABLE OF ty_material,
+      gs_material TYPE ty_material.
+
+DATA: gt_fieldcat TYPE slis_t_fieldcat_alv,
+      gs_fieldcat TYPE slis_fieldcat_alv.
+
+DATA: gs_layout   TYPE slis_layout_alv.
+
+DATA: gt_sort     TYPE slis_t_sortinfo_alv,
+      gs_sort     TYPE slis_sortinfo_alv.
+
+DATA: gt_events   TYPE slis_t_event,
+      gs_events   TYPE slis_alv_event.
+
+DATA: gv_repid    TYPE sy-repid.
+
+*----------------------------------------------------------------------*
+* Selection Screen
+*----------------------------------------------------------------------*
+SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-001.
+  SELECT-OPTIONS: s_matnr FOR gs_material-matnr,
+                  s_mtart FOR gs_material-mtart,
+                  s_matkl FOR gs_material-matkl.
+  PARAMETERS: p_spras TYPE makt-spras DEFAULT 'EN' OBLIGATORY.
+SELECTION-SCREEN END OF BLOCK b1.
+
+SELECTION-SCREEN BEGIN OF BLOCK b2 WITH FRAME TITLE TEXT-002.
+  PARAMETERS: p_vari TYPE slis_vari.
+SELECTION-SCREEN END OF BLOCK b2.
+
+*----------------------------------------------------------------------*
+* Initialization
+*----------------------------------------------------------------------*
+INITIALIZATION.
+  TEXT-001 = 'Selection Criteria'.
+  TEXT-002 = 'Display Options'.
+  gv_repid = sy-repid.
+
+*----------------------------------------------------------------------*
+* At Selection Screen
+*----------------------------------------------------------------------*
+AT SELECTION-SCREEN ON VALUE-REQUEST FOR p_vari.
+  PERFORM f4_for_variant.
+
+*----------------------------------------------------------------------*
+* Start of Selection
+*----------------------------------------------------------------------*
+START-OF-SELECTION.
+  PERFORM fetch_data.
+  PERFORM process_data.
+
+*----------------------------------------------------------------------*
+* End of Selection
+*----------------------------------------------------------------------*
+END-OF-SELECTION.
+  PERFORM build_fieldcat.
+  PERFORM build_layout.
+  PERFORM build_sort.
+  PERFORM build_events.
+  PERFORM display_alv.
+
+*&---------------------------------------------------------------------*
+*& Form fetch_data
+*&---------------------------------------------------------------------*
+FORM fetch_data.
+
+  SELECT a~matnr
+         b~maktx
+         a~mtart
+         a~matkl
+         a~meins
+         a~brgew
+         a~ntgew
+         a~gewei
+         a~ersda
+         a~ernam
+         a~laeda
+    FROM mara AS a
+    INNER JOIN makt AS b
+      ON a~matnr = b~matnr
+    INTO CORRESPONDING FIELDS OF TABLE gt_material
+    WHERE a~matnr IN s_matnr
+      AND a~mtart IN s_mtart
+      AND a~matkl IN s_matkl
+      AND b~spras = p_spras.
+
+  IF sy-subrc <> 0.
+    MESSAGE 'No data found for selection criteria' TYPE 'S'
+            DISPLAY LIKE 'E'.
+    LEAVE LIST-PROCESSING.
+  ENDIF.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form process_data
+*&---------------------------------------------------------------------*
+FORM process_data.
+
+  LOOP AT gt_material INTO gs_material.
+
+    " Add icon based on creation date
+    IF gs_material-ersda >= sy-datum - 30.
+      gs_material-icon = '@5B@'.  "Green - New material
+      gs_material-color = 'C510'.  "Green
+    ELSEIF gs_material-ersda >= sy-datum - 90.
+      gs_material-icon = '@5D@'.  "Yellow - Recent
+      gs_material-color = 'C310'.  "Yellow
+    ELSE.
+      gs_material-icon = '@5C@'.  "Red - Old
+      gs_material-color = 'C610'.  "Red
+    ENDIF.
+
+    MODIFY gt_material FROM gs_material.
+
+  ENDLOOP.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form build_fieldcat
+*&---------------------------------------------------------------------*
+FORM build_fieldcat.
+
+  REFRESH gt_fieldcat.
+
+  " Icon column
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 1.
+  gs_fieldcat-fieldname = 'ICON'.
+  gs_fieldcat-seltext_l = 'Status'.
+  gs_fieldcat-seltext_m = 'Status'.
+  gs_fieldcat-seltext_s = 'St'.
+  gs_fieldcat-icon      = 'X'.
+  gs_fieldcat-key       = ''.
+  gs_fieldcat-outputlen = 4.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Material Number
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 2.
+  gs_fieldcat-fieldname = 'MATNR'.
+  gs_fieldcat-seltext_l = 'Material Number'.
+  gs_fieldcat-seltext_m = 'Material No'.
+  gs_fieldcat-seltext_s = 'Material'.
+  gs_fieldcat-key       = 'X'.
+  gs_fieldcat-outputlen = 18.
+  gs_fieldcat-hotspot   = 'X'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Material Description
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 3.
+  gs_fieldcat-fieldname = 'MAKTX'.
+  gs_fieldcat-seltext_l = 'Material Description'.
+  gs_fieldcat-seltext_m = 'Description'.
+  gs_fieldcat-seltext_s = 'Desc'.
+  gs_fieldcat-outputlen = 40.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Material Type
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 4.
+  gs_fieldcat-fieldname = 'MTART'.
+  gs_fieldcat-seltext_l = 'Material Type'.
+  gs_fieldcat-seltext_m = 'Mat. Type'.
+  gs_fieldcat-seltext_s = 'Type'.
+  gs_fieldcat-outputlen = 4.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Material Group
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 5.
+  gs_fieldcat-fieldname = 'MATKL'.
+  gs_fieldcat-seltext_l = 'Material Group'.
+  gs_fieldcat-seltext_m = 'Mat. Group'.
+  gs_fieldcat-seltext_s = 'Group'.
+  gs_fieldcat-outputlen = 9.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Base Unit
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 6.
+  gs_fieldcat-fieldname = 'MEINS'.
+  gs_fieldcat-seltext_l = 'Base Unit'.
+  gs_fieldcat-seltext_m = 'Unit'.
+  gs_fieldcat-seltext_s = 'UoM'.
+  gs_fieldcat-outputlen = 3.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Gross Weight
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 7.
+  gs_fieldcat-fieldname = 'BRGEW'.
+  gs_fieldcat-seltext_l = 'Gross Weight'.
+  gs_fieldcat-seltext_m = 'Gross Wt'.
+  gs_fieldcat-seltext_s = 'Gross'.
+  gs_fieldcat-outputlen = 13.
+  gs_fieldcat-do_sum    = 'X'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Net Weight
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 8.
+  gs_fieldcat-fieldname = 'NTGEW'.
+  gs_fieldcat-seltext_l = 'Net Weight'.
+  gs_fieldcat-seltext_m = 'Net Wt'.
+  gs_fieldcat-seltext_s = 'Net'.
+  gs_fieldcat-outputlen = 13.
+  gs_fieldcat-do_sum    = 'X'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Weight Unit
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 9.
+  gs_fieldcat-fieldname = 'GEWEI'.
+  gs_fieldcat-seltext_l = 'Weight Unit'.
+  gs_fieldcat-seltext_m = 'Wt Unit'.
+  gs_fieldcat-seltext_s = 'Unit'.
+  gs_fieldcat-outputlen = 3.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Created On
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 10.
+  gs_fieldcat-fieldname = 'ERSDA'.
+  gs_fieldcat-seltext_l = 'Created On'.
+  gs_fieldcat-seltext_m = 'Created'.
+  gs_fieldcat-seltext_s = 'Created'.
+  gs_fieldcat-outputlen = 10.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Created By
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 11.
+  gs_fieldcat-fieldname = 'ERNAM'.
+  gs_fieldcat-seltext_l = 'Created By'.
+  gs_fieldcat-seltext_m = 'Creator'.
+  gs_fieldcat-seltext_s = 'User'.
+  gs_fieldcat-outputlen = 12.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  " Last Changed
+  CLEAR gs_fieldcat.
+  gs_fieldcat-col_pos   = 12.
+  gs_fieldcat-fieldname = 'LAEDA'.
+  gs_fieldcat-seltext_l = 'Last Changed'.
+  gs_fieldcat-seltext_m = 'Changed'.
+  gs_fieldcat-seltext_s = 'Changed'.
+  gs_fieldcat-outputlen = 10.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form build_layout
+*&---------------------------------------------------------------------*
+FORM build_layout.
+
+  gs_layout-zebra             = 'X'.    "Zebra striping
+  gs_layout-colwidth_optimize = 'X'.    "Optimize column width
+  gs_layout-info_fieldname    = 'COLOR'. "Color field
+  gs_layout-box_fieldname     = 'SEL'.   "Checkbox for selection
+  gs_layout-window_titlebar   = 'Material Master Report'.
+  gs_layout-lights_tabname    = ''.
+  gs_layout-no_vline          = ''.     "Show vertical lines
+  gs_layout-group_change_edit = 'X'.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form build_sort
+*&---------------------------------------------------------------------*
+FORM build_sort.
+
+  REFRESH gt_sort.
+
+  " Sort by Material Type
+  CLEAR gs_sort.
+  gs_sort-fieldname = 'MTART'.
+  gs_sort-spos      = 1.
+  gs_sort-up        = 'X'.
+  gs_sort-subtot    = 'X'.
+  APPEND gs_sort TO gt_sort.
+
+  " Then by Material Number
+  CLEAR gs_sort.
+  gs_sort-fieldname = 'MATNR'.
+  gs_sort-spos      = 2.
+  gs_sort-up        = 'X'.
+  APPEND gs_sort TO gt_sort.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form build_events
+*&---------------------------------------------------------------------*
+FORM build_events.
+
+  REFRESH gt_events.
+
+  " Top of Page event
+  CALL FUNCTION 'REUSE_ALV_EVENTS_GET'
+    EXPORTING
+      i_list_type = 0
+    IMPORTING
+      et_events   = gt_events.
+
+  READ TABLE gt_events INTO gs_events
+    WITH KEY name = slis_ev_top_of_page.
+  IF sy-subrc = 0.
+    gs_events-form = 'TOP_OF_PAGE'.
+    MODIFY gt_events FROM gs_events INDEX sy-tabix.
+  ENDIF.
+
+  " User Command event
+  READ TABLE gt_events INTO gs_events
+    WITH KEY name = slis_ev_user_command.
+  IF sy-subrc = 0.
+    gs_events-form = 'USER_COMMAND'.
+    MODIFY gt_events FROM gs_events INDEX sy-tabix.
+  ENDIF.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form display_alv
+*&---------------------------------------------------------------------*
+FORM display_alv.
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      i_callback_program       = gv_repid
+      i_callback_pf_status_set = 'SET_PF_STATUS'
+      i_callback_user_command  = 'USER_COMMAND'
+      is_layout                = gs_layout
+      it_fieldcat              = gt_fieldcat
+      it_sort                  = gt_sort
+      it_events                = gt_events
+      i_save                   = 'A'
+      is_variant               = p_vari
+    TABLES
+      t_outtab                 = gt_material
+    EXCEPTIONS
+      program_error            = 1
+      OTHERS                   = 2.
+
+  IF sy-subrc <> 0.
+    MESSAGE 'Error displaying ALV' TYPE 'E'.
+  ENDIF.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form top_of_page
+*&---------------------------------------------------------------------*
+FORM top_of_page.
+
+  DATA: lt_header TYPE slis_t_listheader,
+        ls_header TYPE slis_listheader.
+
+  " Title
+  CLEAR ls_header.
+  ls_header-typ  = 'H'.
+  ls_header-info = 'Material Master Report'.
+  APPEND ls_header TO lt_header.
+
+  " Date
+  CLEAR ls_header.
+  ls_header-typ  = 'S'.
+  ls_header-key  = 'Date:'.
+  WRITE sy-datum TO ls_header-info.
+  APPEND ls_header TO lt_header.
+
+  " User
+  CLEAR ls_header.
+  ls_header-typ  = 'S'.
+  ls_header-key  = 'User:'.
+  ls_header-info = sy-uname.
+  APPEND ls_header TO lt_header.
+
+  " Record count
+  CLEAR ls_header.
+  ls_header-typ  = 'S'.
+  ls_header-key  = 'Total Records:'.
+  ls_header-info = lines( gt_material ).
+  APPEND ls_header TO lt_header.
+
+  CALL FUNCTION 'REUSE_ALV_COMMENTARY_WRITE'
+    EXPORTING
+      it_list_commentary = lt_header.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form set_pf_status
+*&---------------------------------------------------------------------*
+FORM set_pf_status USING rt_extab TYPE slis_t_extab.
+
+  SET PF-STATUS 'STANDARD'.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form user_command
+*&---------------------------------------------------------------------*
+FORM user_command USING r_ucomm     LIKE sy-ucomm
+                        rs_selfield TYPE slis_selfield.
+
+  CASE r_ucomm.
+    WHEN '&IC1'.  "Double-click or hotspot click
+      IF rs_selfield-fieldname = 'MATNR'.
+        READ TABLE gt_material INTO gs_material
+          INDEX rs_selfield-tabindex.
+        IF sy-subrc = 0.
+          " Call Material Master transaction
+          SET PARAMETER ID 'MAT' FIELD gs_material-matnr.
+          CALL TRANSACTION 'MM03' AND SKIP FIRST SCREEN.
+        ENDIF.
+      ENDIF.
+
+    WHEN 'REFRESH'.
+      " Refresh data
+      PERFORM fetch_data.
+      PERFORM process_data.
+      rs_selfield-refresh = 'X'.
+
+    WHEN OTHERS.
+  ENDCASE.
+
+ENDFORM.
+
+*&---------------------------------------------------------------------*
+*& Form f4_for_variant
+*&---------------------------------------------------------------------*
+FORM f4_for_variant.
+
+  DATA: ls_variant TYPE disvariant.
+
+  ls_variant-report = gv_repid.
+
+  CALL FUNCTION 'REUSE_ALV_VARIANT_F4'
+    EXPORTING
+      is_variant = ls_variant
+      i_save     = 'A'
+    IMPORTING
+      es_variant = ls_variant
+    EXCEPTIONS
+      OTHERS     = 1.
+
+  IF sy-subrc = 0.
+    p_vari = ls_variant-variant.
+  ENDIF.
+
+ENDFORM.
